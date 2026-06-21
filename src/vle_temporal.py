@@ -45,13 +45,16 @@ def enrich_vle(
     Si `max_week` no es None, recorta a semanas [0, max_week] para los análisis
     temporales (descarta actividad pre-curso y la cola larga poco poblada).
     """
-    df = df_vle.copy()
     site2act = df_vle_meta.set_index("id_site")["activity_type"]
-    df["activity_type"] = df["id_site"].map(site2act).astype("category")
-    df["week"] = (df["date"].astype("int32") // 7).astype("int16")
+    # assign() evita modificar el original y no duplica columnas que no cambian
+    df = df_vle.assign(
+        activity_type=df_vle["id_site"].map(site2act).astype("category"),
+        week=(df_vle["date"].astype("int32") // 7).astype("int16"),
+    )
 
-    res = df_info[JOIN_KEYS + ["resultado"]].copy()
-    res["resultado"] = res["resultado"].astype(str)
+    res = df_info[JOIN_KEYS + ["resultado"]].assign(
+        resultado=df_info["resultado"].astype(str)
+    )
     df = df.merge(res, on=JOIN_KEYS, how="left")
 
     if max_week is not None:
@@ -102,9 +105,8 @@ def mean_weekly_per_student(
         .sum()
         .reset_index()
     )
-    tot["mean_clicks"] = tot.apply(
-        lambda r: r["sum_click"] / n_por_result.get(r["resultado"], np.nan), axis=1
-    )
+    # Vectorized map — 100-1000x faster than apply(lambda row, axis=1)
+    tot["mean_clicks"] = tot["sum_click"] / tot["resultado"].map(n_por_result)
     return tot
 
 
